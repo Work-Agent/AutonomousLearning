@@ -1,0 +1,66 @@
+{
+  "name": "@workstudio-plugins/autonomous-learning",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WorkStudio 知鉴（个人经验库）：从对话片段中自动收集经验候选，经人工审核后沉淀为技能，在后续会话按所选模式匹配启用（SKILL 列表自主匹配或触发词检索并语义复核注入）",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./workstudio": "./dist/engine.js"
+  },
+  "workstudio": {
+    "id": "autonomous-learning",
+    "label": "知鉴",
+    "icon": "book",
+    "pages": {
+      "content": "dist/page/index.html"
+    },
+    "skills": [
+      "skills/experience-library"
+    ],
+    "permissions": [
+      {
+        "type": "ai",
+        "desc": "调用宿主的 AI 模型进行经验提炼与语义复核；关闭后无法自动沉淀、整会话提炼，且触发词模式下开启语义复核时不会注入经验"
+      },
+      {
+        "type": "sessions",
+        "desc": "读取工作区会话记录用于自动沉淀、整会话提炼与内容修订；关闭后这些功能不可用，已有经验的检索注入仍可使用"
+      }
+    ]
+  },
+  "registry": {
+    "description": "从真实会话中沉淀可复用经验：回合后自动收集、人工审核启用、会话前检索注入并展示决策依据",
+    "category": "效率",
+    "tags": [
+      "experience",
+      "skills",
+      "learning",
+      "memory"
+    ]
+  },
+  "scripts": {
+    "build": "vite build && vite build --config vite.engine.config.ts && workstudio-plugin .",
+    "dev": "vite build --watch",
+    "clean": "rm -rf dist release commands.json api.json api.d.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "pnpm typecheck && pnpm test && pnpm build && node scripts/verify-contract.mjs",
+    "verify:contract": "node scripts/verify-contract.mjs",
+    "install:plugin": "node scripts/install.mjs",
+    "install:plugins": "node scripts/install.mjs",
+    "install:plugins:prod": "node scripts/install.mjs --prod",
+    "pack:plugins": "node scripts/pack.mjs"
+  },
+  "dependencies": {
+    "@work-studio/sdk": "0.3.9"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.4",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.4",
+    "vitest": "^5.1.2",
+    "fflate": "^0.8.2"
+  },
+  "author": "SimbaLink"
+}

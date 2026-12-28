@@ -1,0 +1,42 @@
+name: 缺陷报告
+description: 报告可复现的问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先搜索是否已有相同 issue。安全漏洞请不要公开报告，按 [SECURITY.md](../SECURITY.md) 中的方式私下提交。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 插件版本（package.json 中的 version）与 WorkStudio 版本
+      placeholder: 插件 0.1.0 / WorkStudio 0.6.45+
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 尽量写出每一步操作与所需条件（例如当前匹配方式、提炼档位、是否开启语义复核）
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志与截图
+      description: 请移除会话内容、经验正文、工作区路径、账号等敏感信息
+    validations:
+      required: false

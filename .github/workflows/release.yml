@@ -1,0 +1,203 @@
+name: Release plugin
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+      - '[0-9]*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish plugin zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.15.0
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # 独立发布的插件不能依赖本地的 WorkStudio 源码；SDK 必须来自 npm。
+      - name: Check SDK dependency
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const pkg = require('./package.json')
+          const dep = pkg.dependencies?.['@work-studio/sdk'] ?? ''
+          if (!/^[~^]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(dep)) {
+            console.error(
+              `::error::@work-studio/sdk 必须来自 npm 版本，当前为 ${dep || '缺失'}；请先发布 SDK 并切换依赖。`,
+            )
+            process.exit(1)
+          }
+          NODE
+          if grep -q 'file:\.\./WorkStudio' pnpm-lock.yaml; then
+            echo '::error::pnpm-lock.yaml 仍指向本地 SDK；请切换到 npm 版本后重新生成 lock。'
+            exit 1
+          fi
+
+      - name: Install plugin dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate release tag
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#v}"
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $VERSION"
+            exit 1
+          fi
+
+      - name: Verify
+        run: pnpm verify
+
+      - name: Pack plugin zip
+        run: pnpm pack:plugins
+
+      - name: Verify zip
+        run: |
+          set -euo pipefail
+          ZIP="$(ls release/*.zip | head -n1)"
+          unzip -l "$ZIP" | grep -q 'dist/engine.js'
+          unzip -l "$ZIP" | grep -q 'dist/page/index.html'
+          unzip -l "$ZIP" | grep -q 'commands.json'
+          unzip -l "$ZIP" | grep -q 'api.json'
+          unzip -l "$ZIP" | grep -q 'api.d.ts'
+          unzip -l "$ZIP" | grep -q 'LICENSE'
+          unzip -l "$ZIP" | grep -q 'THIRD-PARTY-NOTICES.md'
+          unzip -l "$ZIP" | grep -q 'skills/experience-library/SKILL.md'
+          unzip -p "$ZIP" package.json > "$RUNNER_TEMP/plugin-package.json"
+          node -e '
+          const pkg = require(process.env.RUNNER_TEMP + "/plugin-package.json")
+          if (pkg.workstudio?.id !== "autonomous-learning") process.exit(1)
+          if (pkg.dependencies || pkg.devDependencies) process.exit(2)
+          if (!pkg.exports?.["./workstudio"]) process.exit(3)
+          if (!pkg.workstudio?.pages?.content) process.exit(4)
+          '
+
+      - name: Read release metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          ZIP="$(basename "$(ls release/*.zip | head -n1)")"
+          VERSION="$(node -p "require('./package.json').version")"
+          SHA="$(tr -d '[:space:]' < "release/${ZIP}.sha256")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: |
+            release/*.zip
+            release/*.sha256
+
+      # 发布完成后把条目登记到 PluginRegistry；配置了 Registry App 凭据时直接开 PR。
+      - name: Check PluginRegistry App secrets
+        id: app-secrets
+        env:
+          APP_CLIENT_ID: ${{ secrets.REGISTRY_APP_CLIENT_ID || vars.REGISTRY_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.REGISTRY_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$APP_CLIENT_ID" ] || [ -z "$APP_PRIVATE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::缺少 REGISTRY_APP_CLIENT_ID / REGISTRY_APP_PRIVATE_KEY，本次需手动提交注册表条目。"
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 注册表是公开仓库，读用默认 token 即可；写权限只交给下面的 App token。
+      - name: Checkout PluginRegistry
+        uses: actions/checkout@v7
+        with:
+          repository: Work-Agent/PluginRegistry
+          path: registry
+          fetch-depth: 0
+
+      - name: Write plugin registry entry
+        env:
+          REGISTRY_DIR: ${{ github.workspace }}/registry
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ steps.meta.outputs.zip }}
+          SHA256: ${{ steps.meta.outputs.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: node scripts/write-registry-entry.mjs
+
+      - name: Validate PluginRegistry
+        working-directory: registry
+        run: npm run validate
+
+      - name: Create PluginRegistry app token
+        id: registry-app
+        if: steps.app-secrets.outputs.available == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.REGISTRY_APP_CLIENT_ID || vars.REGISTRY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REGISTRY_APP_PRIVATE_KEY }}
+          owner: Work-Agent
+          repositories: PluginRegistry
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open PluginRegistry pull request
+        if: steps.app-secrets.outputs.available == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ steps.registry-app.outputs.token }}
+          path: registry
+          base: main
+          branch: release/autonomous-learning-${{ steps.meta.outputs.version }}
+          delete-branch: true
+          commit-message: 'chore: add autonomous-learning plugin ${{ steps.meta.outputs.version }}'
+          title: 'chore: add autonomous-learning plugin ${{ steps.meta.outputs.version }}'
+          body: |
+            Automated release from [${{ github.repository }}](${{ github.server_url }}/${{ github.repository }}).
+
+            - Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+            - Version: `${{ steps.meta.outputs.version }}`
+            - Zip: `${{ steps.meta.outputs.zip }}`
+            - SHA256: `${{ steps.meta.outputs.sha }}`
+          add-paths: |
+            plugins/autonomous-learning.json
+
+      - name: Upload registry entry
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-registry-entry
+          path: registry/plugins/autonomous-learning.json
+
+      - name: Write job summary
+        run: |
+          {
+            echo '### 插件包已发布'
+            echo ''
+            echo "- Zip: \`${{ steps.meta.outputs.zip }}\`"
+            echo "- SHA256: \`${{ steps.meta.outputs.sha }}\`"
+            echo ''
+            if [ '${{ steps.app-secrets.outputs.available }}' = 'true' ]; then
+              echo '已向 [Work-Agent/PluginRegistry](https://github.com/Work-Agent/PluginRegistry) 提交 PR；'
+              echo '首次上架需人工 review，之后仅版本更新会自动合并。'
+            else
+              echo '本仓库未配置 Registry App 凭据，请把 artifact `plugin-registry-entry` 中的'
+              echo '`plugins/autonomous-learning.json` 手动提交到 [Work-Agent/PluginRegistry](https://github.com/Work-Agent/PluginRegistry)。'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>知鉴 · 个人经验库</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">知</div>
+          <div class="brand-text">
+            <h1>知鉴</h1>
+            <p>个人经验库</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="pill pill-space"><span class="dot"></span>私人空间 · 仅本机</span>
+          <button id="refresh-btn" class="btn" type="button">刷新</button>
+        </div>
+      </header>
+
+      <div class="shell">
+        <aside class="sidebar">
+          <nav id="side-nav" class="side-nav" aria-label="功能菜单"></nav>
+          <div id="sidebar-policy"></div>
+        </aside>
+        <div class="bg-fx" aria-hidden="true">
+          <span class="fx-ping fx-ping-1"></span>
+          <span class="fx-ping fx-ping-2"></span>
+          <span class="fx-ping fx-ping-3"></span>
+        </div>
+        <main id="content" class="content"></main>
+      </div>
+
+      <div id="toast-root" class="toast-root" aria-live="polite"></div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

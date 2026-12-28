@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+*.tsbuildinfo
+.pnpm-store/
+.DS_Store
+
+# Generated plugin descriptors
+commands.json
+api.json
+api.d.ts
